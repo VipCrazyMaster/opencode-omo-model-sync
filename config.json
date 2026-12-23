@@ -1,0 +1,10 @@
+{
+  "syncOnStartup": true,
+  "watchConfig": true,
+  "syncAgentMd": true,
+  "syncSessions": true,
+  "syncSidebarState": true,
+  "syncSessionPresets": true,
+  "excludeAgents": [],
+  "retryOnParseErrorMs": 80
+}
