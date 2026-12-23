@@ -66,26 +66,8 @@ function watcherFilename(filename) {
   return null;
 }
 
-function loadPluginConfigSync() {
-  const config = {
-    ...DEFAULT_CONFIG,
-    excludeAgents: [],
-  };
-  const configPath = path.join(PLUGIN_DIR, "config.json");
-  let parsed;
-  try {
-    const raw = fs.readFileSync(configPath, "utf8");
-    parsed = JSON.parse(raw);
-  } catch (err) {
-    if (err && err.code !== "ENOENT") {
-      log(`ignoring unreadable config.json: ${errMessage(err)}`);
-    }
-    return config;
-  }
-  if (!isPlainObject(parsed)) {
-    log("ignoring config.json: not a JSON object");
-    return config;
-  }
+function applyConfigLayer(config, layer) {
+  if (!isPlainObject(layer)) return false;
   for (const key of [
     "syncOnStartup",
     "watchConfig",
@@ -94,17 +76,61 @@ function loadPluginConfigSync() {
     "syncSidebarState",
     "syncSessionPresets",
   ]) {
-    if (typeof parsed[key] === "boolean") config[key] = parsed[key];
+    if (typeof layer[key] === "boolean") config[key] = layer[key];
   }
-  if (Array.isArray(parsed.excludeAgents)) {
-    config.excludeAgents = parsed.excludeAgents.filter((v) => typeof v === "string");
+  if (Array.isArray(layer.excludeAgents)) {
+    config.excludeAgents = layer.excludeAgents.filter((v) => typeof v === "string");
   }
   if (
-    typeof parsed.retryOnParseErrorMs === "number" &&
-    Number.isFinite(parsed.retryOnParseErrorMs) &&
-    parsed.retryOnParseErrorMs >= 0
+    typeof layer.retryOnParseErrorMs === "number" &&
+    Number.isFinite(layer.retryOnParseErrorMs) &&
+    layer.retryOnParseErrorMs >= 0
   ) {
-    config.retryOnParseErrorMs = parsed.retryOnParseErrorMs;
+    config.retryOnParseErrorMs = layer.retryOnParseErrorMs;
+  }
+  return true;
+}
+
+function readConfigLayerSync(filePath, label, config) {
+  let raw;
+  try {
+    raw = fs.readFileSync(filePath, "utf8");
+  } catch (err) {
+    if (err && err.code !== "ENOENT") {
+      log(`ignoring unreadable ${label}: ${errMessage(err)}`);
+    }
+    return;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    log(`ignoring invalid JSON in ${label}: ${errMessage(err)}`);
+    return;
+  }
+  if (!isPlainObject(parsed)) {
+    log(`ignoring ${label}: not a JSON object`);
+    return;
+  }
+  applyConfigLayer(config, parsed);
+}
+
+// Precedence (highest to lowest): ctx.options > user override file >
+// package-local config.json > DEFAULT_CONFIG. Each layer overrides only present valid keys.
+function loadPluginConfigSync(options) {
+  const config = {
+    ...DEFAULT_CONFIG,
+    excludeAgents: [],
+  };
+  readConfigLayerSync(path.join(PLUGIN_DIR, "config.json"), "package config.json", config);
+  readConfigLayerSync(
+    path.join(os.homedir(), ".config", "opencode", "omo-model-sync.json"),
+    "user config omo-model-sync.json",
+    config,
+  );
+  if (options !== undefined) {
+    if (isPlainObject(options)) applyConfigLayer(config, options);
+    else log("ignoring ctx.options: not a JSON object");
   }
   return config;
 }
@@ -334,7 +360,7 @@ export default {
   id: PLUGIN_ID,
 
   async setup(ctx) {
-    const config = loadPluginConfigSync();
+    const config = loadPluginConfigSync(ctx?.options);
     const configDir = path.join(os.homedir(), ".config", "opencode");
     const omoConfigPath = path.join(configDir, OMO_CONFIG_NAME);
     const agentsDir = path.join(configDir, "agents");

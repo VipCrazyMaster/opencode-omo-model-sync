@@ -29,6 +29,22 @@
 
 需要 OpenCode 2.x（已在 `2.6.7` 验证）与 `oh-my-opencode-slim`（已在 `3.0.10` 验证）。
 
+### npm 安装（推荐）
+
+```bash
+opencode plugin add opencode-omo-model-sync@latest
+# 或
+opencode plugin add opencode-omo-model-sync
+```
+
+### GitHub 安装
+
+```bash
+opencode plugin add github:VipCrazyMaster/opencode-omo-model-sync
+```
+
+### 手动 / 本地目录安装
+
 ```bash
 mkdir -p ~/.config/opencode/plugins/omo-model-sync
 cp index.js config.json README.md ~/.config/opencode/plugins/omo-model-sync/
@@ -66,7 +82,39 @@ opencode reload --server http://127.0.0.1:4097
    - 保留其他字段；文件缺失时不创建；JSON 非法时不覆盖；仅在内容变化时原子写回（temp + rename）。
 6. 写状态文件 `<dataRoot>/omo-model-sync/status-<projectHash>.json`（reason、mdChanged、switchedSessions、skippedSessions、sidebarUpdated、presetsUpdated、errors、lastSignature、timestamp、location）。
 
-## 配置（`config.json`，位于插件目录，缺失/非法时用默认值）
+## 配置
+
+配置加载优先级（高到低）；每一层只覆盖该层中**存在且合法**的 key，非法单个值会被忽略，非法 JSON/非对象会让该层整体失效并回退到更低层：
+
+1. `ctx.options`：在 `opencode.json` 插件对象条目中配置的 `options`（plain object）。
+2. 用户覆盖文件：`~/.config/opencode/omo-model-sync.json`（plain object）。
+3. 插件包内 `config.json`（与 `index.js` 同目录）。
+4. 内置默认值 `DEFAULT_CONFIG`。
+
+配置在插件 `setup` 时读取一次；修改用户覆盖文件或 `opencode.json` 后需要执行 `/reload` 或重启 server/TUI 才会生效（插件不监听这两个配置文件）。
+
+示例 `~/.config/opencode/omo-model-sync.json`：
+
+```json
+{
+  "syncSessionPresets": true,
+  "excludeAgents": ["council"],
+  "retryOnParseErrorMs": 80
+}
+```
+
+`opencode.json` 插件对象条目示例（`options` 会作为 `ctx.options` 传入，优先级最高）：
+
+```json
+{
+  "package": "opencode-omo-model-sync",
+  "options": {
+    "syncSessionPresets": true,
+    "excludeAgents": ["council"],
+    "retryOnParseErrorMs": 80
+  }
+}
+```
 
 | key | 默认 | 说明 |
 | --- | --- | --- |
@@ -82,6 +130,8 @@ opencode reload --server http://127.0.0.1:4097
 ## 路径
 
 - 插件目录：`~/.config/opencode/plugins/omo-model-sync/`
+- 用户覆盖配置：`~/.config/opencode/omo-model-sync.json`
+- 插件包内默认配置：`~/.config/opencode/plugins/omo-model-sync/config.json`
 - 配置源：`~/.config/opencode/oh-my-opencode-slim.json`
 - 原生 agent md：`~/.config/opencode/agents/<name>.md`
 - data root：`${XDG_DATA_HOME:-~/.local/share}/opencode`
