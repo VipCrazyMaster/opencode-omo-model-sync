@@ -1,6 +1,29 @@
-# omo-model-sync
+# opencode-omo-model-sync
 
-OpenCode 2.x 本地服务端插件（仅使用 Node 内置模块，无第三方依赖）。
+`omo-model-sync` 是一个 **OpenCode 2.x 本地服务端插件**（仅使用 Node 内置模块与运行时自带的 `bun:sqlite`，无第三方依赖）：以 `oh-my-opencode-slim` / CC Switch 的模型配置为唯一 source of truth，把 agent 模型同步到 OpenCode 实际生效和显示的所有位置。
+
+## 解决什么问题
+
+同时使用 **CC Switch + oh-my-opencode-slim** 时，在 CC Switch 里修改/切换某个 agent 的模型后，经常出现「配置改了，但旧会话、侧边栏或子 agent 仍显示/使用旧模型」的问题。原因是模型配置存在多个层，而 CC Switch 只改其中一层：
+
+- **CC Switch** 只写 `~/.config/opencode/oh-my-opencode-slim.json`；
+- **原生 agent md**（如 `planner.md`、`doc-editor.md`、`video-designer.md`）的 frontmatter `model:` 优先级更高，且不会被 CC Switch 更新；
+- **已存在的 session** 会把模型固定保存（`session_v2.model`），不会随配置重新解析；
+- **OMO-Slim 侧边栏**实际展示 `tui-state.json` 中 `agentModels` / `sessionModels` 的观测值，旧会话观测会覆盖新配置；
+- **OMO-Slim session preset 快照**保存在 `opencode.db` 的 `kv` 表（`session-preset/v1/<sessionID>`），旧快照会在侧边栏覆盖 `tui-state` 的显示，并可能影响后续子会话的模型解析。
+
+`omo-model-sync` 把上述位置全部对齐到 `oh-my-opencode-slim.json` 中的当前模型，解决「切换模型后新旧会话和侧边栏不同步」的问题。
+
+## 同步内容
+
+启动时同步一次，之后仅在配置文件被改写时通过文件系统事件立即同步：
+
+1. 原生 agent md 的 frontmatter `model:` 行（写入后调用 `ctx.agent.reload()`）；
+2. 当前项目目录下既有 session 的模型（`ctx.session.switchModel`）；
+3. `opencode.db` 中 OMO-Slim 的 per-session preset 快照（`bundle.profiles` / `execution.profiles` 的 `model`、`sidebarModel`、`sidebarVariant`）；
+4. OMO-Slim 侧边栏状态 `tui-state.json` 中的 `agentModels` / `agentVariants` / `sessionModels`。
+
+插件不轮询、不使用 `setInterval`；正常运行时只有 `fs.watch` 文件事件触发，空闲时几乎无开销。仅当 JSON 半写入解析失败时做一次短重试；每次实际修改前会备份原文件/记录到 `<dataRoot>/omo-model-sync/backups/`。
 
 ## 安装
 
@@ -18,14 +41,6 @@ opencode reload --server http://127.0.0.1:4097
 ```
 
 （`--server` 按实际 TUI 连接的 server 地址调整；也可在 TUI 内执行 `/reload`。）
-
-OpenCode 2.x 本地服务端插件（仅使用 Node 内置模块，无第三方依赖）。
-
-把 OMO-Slim 配置 `~/.config/opencode/oh-my-opencode-slim.json`（CC Switch 写入的 source of truth）中的 agent 模型同步到：
-
-1. 原生 agent markdown 的 frontmatter `model:` 行；
-2. 当前项目目录下的既有会话（session）模型；
-3. OMO-Slim 侧栏状态 `tui-state.json` 中的 `agentModels` / `agentVariants` / `sessionModels`。
 
 ## 触发方式（事件驱动，无轮询/无 setInterval）
 
